@@ -569,10 +569,16 @@ def test_unassign_transaction_from_trip_leaves_others_intact(trip_db: Path) -> N
 
 
 def test_get_trip_transactions_returns_expected_columns(trip_db: Path) -> None:
-    """get_trip_transactions result has exactly the four expected columns."""
+    """get_trip_transactions result has exactly the five expected columns."""
     with sqlite3.connect(trip_db) as db:
         df = pd.read_sql(transactions.get_trip_transactions.sql, db)
-    assert set(df.columns) == {"id", "trip_id", "transaction_id", "assigned_at"}
+    assert set(df.columns) == {
+        "id",
+        "trip_id",
+        "transaction_id",
+        "assigned_at",
+        "split",
+    }
 
 
 def test_get_trip_transactions_empty_initially(trip_db: Path) -> None:

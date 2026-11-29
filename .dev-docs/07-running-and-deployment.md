@@ -168,7 +168,7 @@ metadata, not a hardcoded string.
 - `app/app.py → _app_version()` calls `importlib.metadata.version("swiss_exp_tracker")`
   and returns `""` on `PackageNotFoundError`.
 - It resolves to the `version` in `[tool.poetry]` of `pyproject.toml` (currently
-  `0.2.0`) **only when the package is installed**. This is why the Dockerfile runs a
+  `0.4.0`) **only when the package is installed**. This is why the Dockerfile runs a
   final `poetry install --only main` for the root package — without it the metadata
   is missing and the version renders empty.
 - `_app_version()` is passed into `create_app_layout(app_version=...)`.

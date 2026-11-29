@@ -46,12 +46,15 @@ def _get_some_tx_ids(loader: object, n: int = 3) -> list[int]:
 
 
 def _sum_amounts(loader: object, tx_ids: list[int]) -> float:
-    """Compute the sum of amount_CHF for the given transaction IDs in pdf_Master."""
+    """Net amount_CHF for the given IDs in pdf_Master: expenses add, income subtracts (as trip totals do)."""
     from swiss_exp_tracker.app.data.loader import DataLoader
 
     assert isinstance(loader, DataLoader)
-    mask = loader.pdf_Master["id"].isin(tx_ids)
-    return float(loader.pdf_Master.loc[mask, "amount_CHF"].sum())
+    rows = loader.pdf_Master[loader.pdf_Master["id"].isin(tx_ids)]
+    signed = rows["amount_CHF"].where(
+        rows["transaction_type"] == "EXPENSE", -rows["amount_CHF"]
+    )
+    return float(signed.sum())
 
 
 # ---------------------------------------------------------------------------
@@ -92,7 +95,7 @@ def test_loader_pdf_trips_has_expected_columns(writable_loader: object) -> None:
 def test_loader_pdf_trip_transactions_detail_has_expected_columns(
     writable_loader: object,
 ) -> None:
-    """pdf_TripTransactionsDetail always has the twelve expected columns after loader init."""
+    """pdf_TripTransactionsDetail always has the fifteen expected columns after loader init."""
     from swiss_exp_tracker.app.data.loader import DataLoader
 
     assert isinstance(writable_loader, DataLoader)
@@ -101,9 +104,12 @@ def test_loader_pdf_trip_transactions_detail_has_expected_columns(
         "trip_id",
         "transaction_id",
         "assigned_at",
+        "split",
         "date",
         "Merchant",
         "amount_CHF",
+        "share_CHF",
+        "signed_amount_CHF",
         "category_main",
         "category_second",
         "transaction_type",
