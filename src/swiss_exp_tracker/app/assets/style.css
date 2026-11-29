@@ -60,6 +60,7 @@
     --color-table-row-border: rgba(255, 255, 255, 0.05);
     --color-table-bg-hover: rgba(255, 255, 255, 0.05);
     --color-divider: rgba(255, 255, 255, 0.15);
+    --color-bg-tile: rgba(255, 255, 255, 0.04);
 
     /* Card spacing */
     --card-padding: 20px;
@@ -387,11 +388,81 @@ a {
     margin-top: -2px;
 }
 
+/* ===== Trip Details stat tiles (Trips Overview) ===== */
+.trip-tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+    gap: var(--space-sm);
+    margin-top: var(--space-md);
+    flex: 1;
+}
+
+.trip-tile {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 2px;
+    padding: var(--space-md) var(--space-sm);
+    background-color: var(--color-bg-tile);
+    border: 1px solid var(--color-accent-border);
+    border-radius: 8px;
+    min-width: 0;
+}
+
+.trip-tile p {
+    margin: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.trip-tile-value {
+    font-size: var(--font-size-kpi-diff);
+    font-weight: 700;
+    color: var(--color-text-kpi-value);
+}
+
+.trip-tile-label {
+    font-size: var(--font-size-kpi-label);
+    color: var(--color-text-card-muted);
+}
+
+.trip-tile-sub {
+    font-size: var(--font-size-kpi-subtext);
+    color: var(--color-text-kpi-subtext);
+}
+
 /* ===== Dropdown-Year (React-Select) ===== */
 .dropdown-year {
     width: 70px;
     min-width: 60px;
     font-size: var(--font-size-dropdown);
+}
+
+/* Category-level picker ("Main" / "Second") — combine with dropdown-year;
+   a little wider than a year so "Second" isn't clipped. */
+.dropdown-category-level {
+    width: 110px;
+}
+
+/* Wider variant for dropdowns listing full trip names, not short years —
+   combine with dropdown-year (e.g. "dropdown-year dropdown-wide") to keep
+   its color/behavior styling while overriding the narrow width. */
+.dropdown-wide {
+    width: 100%;
+    min-width: 260px;
+}
+
+/* Medium variant for the Trips Overview "Trip Details" picker — fits a full
+   "Name (Year)" label without spanning the card; centered under the title
+   (auto margins, since Dash wraps the Select in a full-width block div). */
+.dropdown-trip {
+    width: 240px;
+    max-width: 100%;
+    margin: 0 auto;
 }
 
 /* Main control (the box itself) */
@@ -864,6 +935,19 @@ button.budget-remove-btn:hover {
     margin-bottom: 24px;
 }
 
+/* Holds the trip name and year edit rows side by side, on one line */
+.trip-edit-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 24px;
+    margin-bottom: 24px;
+}
+
+.trip-edit-row .budget-add-row {
+    margin-bottom: 0;
+}
+
 .budget-add-select {
     min-width: 220px;
 }
@@ -935,6 +1019,336 @@ button#budget-save-btn:hover {
 #smart-table input.dash-cell-value::selection {
     background-color: var(--color-accent-selected-strong);
     color: var(--color-white);
+}
+
+/* ===== Trip Buckets Page ===== */
+:root {
+    /* Subtle tint for an empty dropzone so the target area is visible */
+    --color-bg-dropzone: rgba(102, 178, 255, 0.04);
+    /* Stronger tint shown while a dragged item hovers over the dropzone */
+    --color-bg-dropzone-drag-over: rgba(102, 178, 255, 0.18);
+}
+
+/* Tab bar container — row above the page grid, tabs hug their content */
+.trips-tabs {
+    width: 100%;
+    margin-bottom: var(--card-gap);
+}
+
+/* Dash's dcc.Tabs ships its own scoped CSS (.tab.jsx-<hash>) that sets
+   width: calc(100% / amountOfTabs) plus a light #f9f9f9/white box — same
+   specificity as a single custom class, so it wins on load order. The
+   extra chained class here raises our specificity to override it. */
+.trips-tabs .tab.trips-tab {
+    display: inline-block;
+    width: auto;
+    flex: 0 0 auto;
+    padding: 10px 24px;
+    cursor: pointer;
+    color: var(--color-text-card-muted);
+    font-size: 15px;
+    font-weight: 500;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    user-select: none;
+    transition: color 0.15s ease-in-out, border-bottom-color 0.15s ease-in-out;
+}
+
+/* Dash also sets border-right/border-bottom on the last tab specifically;
+   match that specificity to strip it too. */
+.trips-tabs .tab.trips-tab:last-of-type {
+    border: none;
+    border-bottom: 2px solid transparent;
+}
+
+.trips-tabs .tab.trips-tab:hover {
+    color: var(--color-text-primary);
+    border-bottom-color: var(--color-accent-border);
+    background: transparent;
+}
+
+/* Active / selected tab — accent underline. Dash also has a
+   .tab:last-of-type.tab--selected rule (border-top accent, no bottom border)
+   that ties with the plain selected selector and wins on injection order, so
+   the :last-of-type variant is listed explicitly to out-specify it. */
+.trips-tabs .tab.trips-tab.trips-tab--selected,
+.trips-tabs .tab.trips-tab.trips-tab--selected:last-of-type {
+    color: var(--color-text-accent);
+    border: none;
+    border-bottom: 2px solid var(--color-accent);
+    font-weight: 600;
+    background: transparent;
+}
+
+.trips-tabs .tab.trips-tab.trips-tab--selected:hover {
+    background: transparent;
+}
+
+/* Scrollable wrapper around the unassigned-transactions table. flex-basis 0
+   keeps the rows from sizing the card (it contributes only its min-height),
+   then it grows to fill the card once the trip builder card stretches it. */
+.trips-pool-list {
+    flex: 1 1 0;
+    min-height: 480px;
+    overflow-y: auto;
+    margin-bottom: 10px;
+}
+
+.trips-pool-list::-webkit-scrollbar-thumb {
+    background: var(--color-white);
+}
+
+/* Search box, next to the year/month filter dropdowns, above the unassigned-transactions table */
+.trip-pool-search {
+    background-color: var(--color-bg-budget-input) !important;
+    border: 1px solid var(--color-border-budget-input) !important;
+    border-radius: 6px !important;
+    color: var(--color-text-primary) !important;
+    padding: 5px 8px !important;
+    font-size: 13px !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+}
+
+.trip-pool-search:focus {
+    outline: none !important;
+    border-color: var(--color-accent) !important;
+}
+
+.trip-pool-filter-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.trip-pool-year-dd {
+    width: 76px;
+    min-width: 76px;
+    font-size: 12px;
+}
+
+.trip-pool-month-dd {
+    width: 72px;
+    min-width: 72px;
+    font-size: 12px;
+}
+
+.trip-pool-year-dd .Select-control,
+.trip-pool-month-dd .Select-control {
+    min-height: 26px;
+    padding: 0 6px;
+}
+
+.trip-pool-year-dd .Select-option,
+.trip-pool-month-dd .Select-option {
+    padding: 4px 8px;
+    font-size: 12px;
+}
+
+.trip-pool-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.trip-pool-table th {
+    padding: 6px 10px;
+    text-align: left;
+    font-weight: var(--font-weight-table);
+    color: var(--color-text-card-muted);
+    border-bottom: 1px solid var(--color-table-border);
+}
+
+.trip-pool-table th.num,
+.trip-pool-table td.num {
+    text-align: right;
+}
+
+.trip-pool-table th.date,
+.trip-pool-table td.date {
+    width: 100px;
+    min-width: 100px;
+    white-space: nowrap;
+}
+
+.trip-pool-table td {
+    padding: 6px 10px;
+    vertical-align: middle;
+    border-bottom: 1px solid var(--color-table-row-border);
+}
+
+.trip-pool-table td.trip-pool-category {
+    color: var(--color-text-card-muted);
+    font-size: var(--font-size-table-sm);
+}
+
+/* "Show N more" button below the capped unassigned-transactions table */
+.trip-pool-show-more-btn {
+    display: block;
+    margin: 10px auto 0;
+}
+
+/* Single row in the unassigned-transactions table — draggable, click-to-assign */
+.trip-pool-row {
+    cursor: grab;
+    user-select: none;
+    transition: background-color 0.15s ease-in-out;
+}
+
+.trip-pool-row:hover {
+    background-color: var(--color-table-bg-hover);
+}
+
+.trip-pool-row:active {
+    cursor: grabbing;
+}
+
+/* One already-assigned transaction inside a trip's dropzone (not draggable) */
+.trip-assigned-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    transition: background-color 0.15s ease-in-out;
+}
+
+.trip-assigned-row:hover {
+    background-color: var(--color-table-bg-hover);
+}
+
+/* Separates expense rows from income rows in the assigned-transactions dropzone */
+.trip-income-divider {
+    border: none;
+    border-top: 1px solid var(--color-table-border);
+    margin: 8px 4px;
+}
+
+.trip-pool-date {
+    flex: 0 0 auto;
+    color: var(--color-text-card-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.trip-pool-merchant {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.trip-pool-amount {
+    flex: 0 0 auto;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+}
+
+.trip-pool-amount.balance-positive {
+    color: var(--color-positive);
+    font-weight: bold;
+}
+
+.trip-pool-amount.balance-negative {
+    color: var(--color-negative);
+    font-weight: bold;
+}
+
+/* "÷ N" people-split control on an assigned-transaction row */
+.trip-split-symbol {
+    flex: 0 0 auto;
+    color: var(--color-text-card-muted);
+}
+
+.trip-split-input {
+    background-color: var(--color-bg-budget-input) !important;
+    border: 1px solid var(--color-border-budget-input) !important;
+    border-radius: 6px !important;
+    color: var(--color-text-primary) !important;
+    padding: 2px 4px !important;
+    font-size: 12px !important;
+    width: 40px !important;
+    flex: 0 0 auto;
+}
+
+.trip-split-input:focus {
+    outline: none !important;
+    border-color: var(--color-accent) !important;
+}
+
+/* Card wrapping a single trip's header + dropzone on the right panel */
+.trip-bucket-card {
+    background-color: var(--color-bg-main);
+    border-radius: var(--card-radius);
+    border: 1px solid var(--color-accent-border);
+    padding: var(--card-padding);
+    margin-top: var(--space-md);
+}
+
+/* Drop target area inside a trip bucket card */
+.trip-bucket-dropzone {
+    min-height: 120px;
+    border: 2px dashed var(--color-accent-border);
+    border-radius: var(--card-radius);
+    padding: var(--space-md);
+    background-color: var(--color-bg-dropzone);
+    transition: background-color 0.15s ease-in-out, border-color 0.15s ease-in-out;
+}
+
+/* Highlight state when a dragged row is over the dropzone */
+.trip-bucket-dropzone.drag-over {
+    border: 2px solid var(--color-accent);
+    background-color: var(--color-bg-dropzone-drag-over);
+}
+
+/* Drag handle at the bottom of each Bucket Builder card (wired by
+   assets/trip_card_resize.js). margin-top: auto pins it to the card bottom
+   even when the card's content is shorter than the stretched row. The
+   element is a taller transparent grab zone (keeps a gap above it and is
+   easier to hit); the visible bar is the ::before, sunk into the card's
+   bottom padding. */
+.trip-resize-handle {
+    flex: 0 0 auto;
+    align-self: center;
+    position: relative;
+    width: 96px;
+    height: 18px;
+    margin-top: auto;
+    margin-bottom: calc(var(--card-padding) * -0.5);
+    cursor: ns-resize;
+    touch-action: none;
+}
+
+.trip-resize-handle::before {
+    content: "";
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 2px;
+    height: 6px;
+    border-radius: 3px;
+    background-color: var(--color-accent-border);
+    transition: background-color 0.15s ease-in-out;
+}
+
+.trip-resize-handle:hover::before,
+.trips-builder-grid.is-resizing .trip-resize-handle::before {
+    background-color: var(--color-accent);
+}
+
+/* No text selection while dragging a handle */
+.trips-builder-grid.is-resizing {
+    user-select: none;
+}
+
+/* Cards stack below this breakpoint, so a shared row height has no meaning */
+@media (max-width: 1024px) {
+    .trip-resize-handle {
+        display: none;
+    }
 }
 
 /* ===== Mobile (phones) ===== */

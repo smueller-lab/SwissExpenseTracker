@@ -29,6 +29,8 @@ class config:
     # flex/container-fill sizing.
     npixel_Donut: int = 50
     npixel_Vacation: int = 50
+    npixel_TripCost: int = 50
+    trip_n_years: int = 10  # years shown in the trip-spend-per-year bar chart
     npixel_Transport: int = 50
     npixel_Car: int = 60
     npixel_Sport: int = 60

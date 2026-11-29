@@ -19,7 +19,10 @@
     "source=${localEnv:HOME}/Documents/box,target=/workspaces/data,type=bind"
   ],
   "containerEnv": {
-    "CLAUDE_CONFIG_DIR": "/home/vscode/.claude"
+    "CLAUDE_CONFIG_DIR": "/home/vscode/.claude",
+    // Overrides DATA_DIR from .env (load_dotenv never overrides existing vars),
+    // so .env can hold the host path while the container uses the bind mount.
+    "DATA_DIR": "/workspaces/data"
   },
   "postCreateCommand": "poetry install --no-ansi",
   "updateContentCommand": "sudo chown -R vscode:vscode ${containerWorkspaceFolder}/.venv /home/vscode/.claude",

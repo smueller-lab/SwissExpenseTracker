@@ -1085,6 +1085,53 @@ class Fig:
 
         return fig
 
+    def fig_BarTripSpendByYear(
+        self, pdf_Trips: pd.DataFrame, end_year: int
+    ) -> go.Figure:
+        """Return one bar per year with the summed net cost of that year's trips.
+
+        Shows the cfg.trip_n_years years ending at end_year; years without trips show as 0.
+        """
+        years = list(range(end_year - cfg.trip_n_years + 1, end_year + 1))
+        in_window = pdf_Trips[pdf_Trips["year"].isin(years)]
+        if in_window.empty:
+            return _make_no_data_fig("trip spend by year")
+
+        per_year = (
+            in_window.groupby("year")["total_chf"]
+            .agg(["sum", "count"])
+            .reindex(years, fill_value=0)
+        )
+        year_strs = [str(y) for y in years]
+
+        fig = go.Figure(
+            go.Bar(
+                x=year_strs,
+                y=per_year["sum"].tolist(),
+                customdata=per_year["count"].tolist(),
+                marker={"color": vis.vk_cycling_col[0]},
+                hovertemplate=(
+                    "%{x}<br>CHF %{y:,.2f}<br>%{customdata} trip(s)<extra></extra>"
+                ),
+            )
+        )
+
+        dTick = get_adaptive_dTick(float(per_year["sum"].max()))
+        ry_Axis = get_ryAxis(dTick, per_year["sum"].clip(lower=0), True)
+        height_Figure = get_heightFigure(cfg.npixel_TripCost, self.vk_Margin)
+
+        fig.update_layout(
+            xaxis={
+                "type": "category",
+                "categoryorder": "array",
+                "categoryarray": year_strs,
+                "showline": True,
+            },
+            yaxis={"dtick": dTick, "range": ry_Axis, "showline": True},
+            height=height_Figure,
+        )
+        return fig
+
 
 def get_fig_BudgetForecast(
     pdf_lines: pd.DataFrame, npixel: int, vk_margin: dict[str, Any]

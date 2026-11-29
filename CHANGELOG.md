@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29
+
+### Added
+
+- Trip Buckets page with two tabs:
+  - **Bucket Builder** — create, rename, re-year and delete trips; assign
+    transactions by drag and drop or click; filter unassigned transactions by
+    search, year and month (search also matches main and second category, now
+    shown as a column); split a transaction's cost across several people.
+  - **Trips Overview** — trip KPIs, trip spend per year for the last 10 years,
+    an all-trips category donut filterable by year and main/second category,
+    a Trip Details card (date range, trip days, cost per day, largest expense,
+    top category) that opens on the most recent trip, and a per-trip category
+    donut with a main/second category switch.
+- Smart Table: replace values (rename transactions) in place.
+- Transaction filters and an expense/income label.
+
+### Changed
+
+- A relative `DATA_DIR` now resolves against the project root instead of the
+  working directory, and `~` is expanded. The dev container sets `DATA_DIR`
+  itself, so `.env` can hold the host path.
+
+### Fixed
+
+- Duplicate rows for Revolut data.
+- Trip category donuts counting refunds and received settlements as spend
+  instead of subtracting them, like the trip totals do.
+
 ## [0.3.0] - 2026-07-14
 
 ### Added
@@ -90,7 +119,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI deployment workflow.
 - Redesigned color contrast for accessibility.
 
-[Unreleased]: https://github.com/smueller-lab/SwissExpenseTracker/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/smueller-lab/SwissExpenseTracker/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/smueller-lab/SwissExpenseTracker/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/smueller-lab/SwissExpenseTracker/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/smueller-lab/SwissExpenseTracker/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/smueller-lab/SwissExpenseTracker/compare/v0.1.0...v0.1.1
