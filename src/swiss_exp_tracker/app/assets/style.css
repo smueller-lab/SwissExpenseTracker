@@ -60,6 +60,7 @@
     --color-table-row-border: rgba(255, 255, 255, 0.05);
     --color-table-bg-hover: rgba(255, 255, 255, 0.05);
     --color-divider: rgba(255, 255, 255, 0.15);
+    --color-bg-tile: rgba(255, 255, 255, 0.04);
 
     /* Card spacing */
     --card-padding: 20px;
@@ -387,11 +388,64 @@ a {
     margin-top: -2px;
 }
 
+/* ===== Trip Details stat tiles (Trips Overview) ===== */
+.trip-tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+    gap: var(--space-sm);
+    margin-top: var(--space-md);
+    flex: 1;
+}
+
+.trip-tile {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 2px;
+    padding: var(--space-md) var(--space-sm);
+    background-color: var(--color-bg-tile);
+    border: 1px solid var(--color-accent-border);
+    border-radius: 8px;
+    min-width: 0;
+}
+
+.trip-tile p {
+    margin: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.trip-tile-value {
+    font-size: var(--font-size-kpi-diff);
+    font-weight: 700;
+    color: var(--color-text-kpi-value);
+}
+
+.trip-tile-label {
+    font-size: var(--font-size-kpi-label);
+    color: var(--color-text-card-muted);
+}
+
+.trip-tile-sub {
+    font-size: var(--font-size-kpi-subtext);
+    color: var(--color-text-kpi-subtext);
+}
+
 /* ===== Dropdown-Year (React-Select) ===== */
 .dropdown-year {
     width: 70px;
     min-width: 60px;
     font-size: var(--font-size-dropdown);
+}
+
+/* Category-level picker ("Main" / "Second") — combine with dropdown-year;
+   a little wider than a year so "Second" isn't clipped. */
+.dropdown-category-level {
+    width: 110px;
 }
 
 /* Wider variant for dropdowns listing full trip names, not short years —
@@ -1124,6 +1178,11 @@ button#budget-save-btn:hover {
     padding: 6px 10px;
     vertical-align: middle;
     border-bottom: 1px solid var(--color-table-row-border);
+}
+
+.trip-pool-table td.trip-pool-category {
+    color: var(--color-text-card-muted);
+    font-size: var(--font-size-table-sm);
 }
 
 /* "Show N more" button below the capped unassigned-transactions table */

@@ -460,6 +460,7 @@ class DataLoader:
             "Merchant",
             "amount_CHF",
             "share_CHF",
+            "signed_amount_CHF",
             "category_main",
             "category_second",
             "transaction_type",
@@ -499,15 +500,15 @@ class DataLoader:
             )
             detail = detail.merge(trips_info, on="trip_id", how="left")
             detail["share_CHF"] = detail["amount_CHF"] / detail["split"]
+            detail["signed_amount_CHF"] = detail["share_CHF"].where(
+                detail["transaction_type"] == "EXPENSE", -detail["share_CHF"]
+            )
         else:
             detail = pd.DataFrame(columns=_DETAIL_COLS)
 
         self.pdf_TripTransactionsDetail = detail.reset_index(drop=True)
 
         if not detail.empty:
-            detail["signed_amount_CHF"] = detail["share_CHF"].where(
-                detail["transaction_type"] == "EXPENSE", -detail["share_CHF"]
-            )
             agg = detail.groupby("trip_id", as_index=False).agg(
                 total_chf=("signed_amount_CHF", "sum"),
                 n_transactions=("transaction_id", "count"),
@@ -624,6 +625,31 @@ class DataLoader:
                 con, split=max(1, split), transaction_id=transaction_id
             )
             self._reload_pdf_trips(con)
+
+    def get_trip_spend_by_category(
+        self, year: int | None, col_category: str, trip_id: int | None = None
+    ) -> pd.DataFrame:
+        """Return [col_category, total_chf]: net trip spend per category, filtered by trip year and/or trip_id.
+
+        Uses the signed per-person share; categories netting to <= 0 are dropped (a donut can't show them).
+        """
+        detail = self.pdf_TripTransactionsDetail
+        if year is not None:
+            detail = detail[detail["year"] == year]
+        if trip_id is not None:
+            detail = detail[detail["trip_id"] == trip_id]
+        if detail.empty:
+            return pd.DataFrame(columns=[col_category, "total_chf"])
+        categories = detail[col_category].fillna("Uncategorized")
+        totals = (
+            detail["signed_amount_CHF"]
+            .groupby(categories)
+            .sum()
+            .rename("total_chf")
+            .rename_axis(col_category)
+            .reset_index()
+        )
+        return totals[totals["total_chf"] > 0].reset_index(drop=True)
 
     def get_unassigned_transactions(self) -> pd.DataFrame:
         """Return pdf_Master rows with no trip assignment, sorted by date descending."""

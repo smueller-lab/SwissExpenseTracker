@@ -76,7 +76,7 @@ def _filter_pool_search(
     year: int | None = None,
     month: int | None = None,
 ) -> pd.DataFrame:
-    """Return rows matching search (Merchant/category_main) and, if set, year/month of date."""
+    """Return rows matching search (Merchant/category_main/category_second) and, if set, year/month."""
     result = pdf_unassigned
     if year is not None:
         result = result[result["date"].dt.year == year]
@@ -84,13 +84,23 @@ def _filter_pool_search(
         result = result[result["date"].dt.month == month]
     if search and search.strip():
         term = search.strip().lower()
-        mask = result["Merchant"].astype(str).str.lower().str.contains(
-            term, na=False, regex=False
-        ) | result["category_main"].astype(str).str.lower().str.contains(
-            term, na=False, regex=False
-        )
+        mask = pd.Series(False, index=result.index)
+        for col in ("Merchant", "category_main", "category_second"):
+            mask |= (
+                result[col]
+                .fillna("")
+                .astype(str)
+                .str.lower()
+                .str.contains(term, regex=False)
+            )
         result = result[mask]
     return result
+
+
+def _category_second_str(row: pd.Series) -> str:
+    """Return the row's category_second for display, or '' when missing/NaN."""
+    value = row.get("category_second")
+    return "" if value is None or pd.isna(value) else str(value)
 
 
 def _build_pool_table(pdf_capped: pd.DataFrame) -> Any:
@@ -103,6 +113,7 @@ def _build_pool_table(pdf_capped: pd.DataFrame) -> Any:
             [
                 html.Th("Date", className="date"),
                 html.Th("Merchant"),
+                html.Th("Category"),
                 html.Th("Amount [CHF]", className="num"),
             ]
         )
@@ -126,6 +137,7 @@ def _build_pool_table(pdf_capped: pd.DataFrame) -> Any:
             [
                 html.Td(date_str, className="date"),
                 html.Td(str(row["Merchant"])),
+                html.Td(_category_second_str(row), className="trip-pool-category"),
                 html.Td(
                     f"{sign} {float(row['amount_CHF']):,.2f}", className=amount_class
                 ),
@@ -488,8 +500,119 @@ def _overview_kpi_values(
     )
 
 
+def _format_trip_dates(start: pd.Timestamp, end: pd.Timestamp) -> str:
+    """Return a compact date range, e.g. '12 Mar - 19 Mar 2026' or '12 Mar 2026' for one day."""
+    if start.date() == end.date():
+        return f"{start:%d %b %Y}"
+    if start.year == end.year:
+        return f"{start:%d %b} - {end:%d %b %Y}"
+    return f"{start:%d %b %Y} - {end:%d %b %Y}"
+
+
+def _longest_date_run(dates: pd.Series) -> tuple[pd.Timestamp, pd.Timestamp]:
+    """Return (first, last) day of the longest run of consecutive calendar days in dates.
+
+    Ignores times and duplicates; on a tie the latest run wins (bookings precede the trip).
+    """
+    days = pd.Series(sorted(pd.to_datetime(dates).dt.normalize().unique()))
+    run_id = (days.diff() != pd.Timedelta(days=1)).cumsum()
+    sizes = run_id.value_counts()
+    best_run = max(sizes.index, key=lambda rid: (sizes[rid], rid))
+    run = days[run_id == best_run]
+    return run.iloc[0], run.iloc[-1]
+
+
+def _trip_tile(value: str, label: str, sub: str = "") -> Any:
+    """Return one stat tile: large value, muted label, optional small sub-line (e.g. merchant)."""
+    children: list[Any] = [
+        html.P(value, className="trip-tile-value"),
+        html.P(label, className="trip-tile-label"),
+    ]
+    if sub:
+        children.append(html.P(sub, title=sub, className="trip-tile-sub"))
+    return html.Div(children, className="trip-tile")
+
+
+def _trip_details_children(total_chf: float, trip_txs: pd.DataFrame) -> list[Any]:
+    """Return the Trip Details body: total, count + date range, and a 2x2 grid of stat tiles.
+
+    Category shares use signed share_CHF, so INCOME rows reduce spend like the trip total does.
+    """
+    total = html.P(f"CHF {total_chf:,.2f}", className=get_balance_class(None))
+    if trip_txs.empty:
+        return [total, html.P("0 transactions", className="kpi-subtext")]
+
+    start, end = _longest_date_run(trip_txs["date"])
+    n_days = (end - start).days + 1
+    subtitle = f"{len(trip_txs)} transactions · {_format_trip_dates(start, end)}"
+
+    largest = _trip_tile("—", "Largest expense")
+    expenses = trip_txs[trip_txs["transaction_type"] == "EXPENSE"]
+    if not expenses.empty:
+        top_tx = expenses.loc[expenses["share_CHF"].idxmax()]
+        largest = _trip_tile(
+            f"CHF {float(top_tx['share_CHF']):,.0f}",
+            "Largest expense",
+            str(top_tx["Merchant"]),
+        )
+
+    top_cat = _trip_tile("—", "Top category")
+    signed = trip_txs["share_CHF"].where(
+        trip_txs["transaction_type"] == "EXPENSE", -trip_txs["share_CHF"]
+    )
+    by_cat = signed.groupby(trip_txs["category_main"]).sum()
+    by_cat = by_cat[by_cat > 0]
+    if not by_cat.empty:
+        pct = by_cat.max() / by_cat.sum() * 100
+        top_cat = _trip_tile(
+            str(by_cat.idxmax()), "Top category", f"{pct:.0f}% of spend"
+        )
+
+    tiles = [
+        _trip_tile(f"{n_days}", "Days" if n_days != 1 else "Day"),
+        _trip_tile(f"CHF {total_chf / n_days:,.0f}", "Per day"),
+        largest,
+        top_cat,
+    ]
+    return [
+        total,
+        html.P(subtitle, className="kpi-subtext"),
+        html.Div(tiles, className="trip-tiles"),
+    ]
+
+
+_CATEGORY_LEVEL_OPTIONS = [
+    {"label": "Main", "value": "category_main"},
+    {"label": "Second", "value": "category_second"},
+]
+
+
+def _year_filter_options(pdf_Trips: pd.DataFrame) -> list[dict[str, Any]]:
+    """Return year dropdown options: 'All' first, then each trip year descending."""
+    years = sorted({int(y) for y in pdf_Trips["year"]}, reverse=True)
+    return [{"label": "All", "value": "All"}] + [
+        {"label": str(y), "value": y} for y in years
+    ]
+
+
+def _most_recent_trip_id(
+    pdf_Trips: pd.DataFrame, pdf_detail: pd.DataFrame
+) -> int | None:
+    """Return the id of the trip with the latest year; ties go to the latest transaction date.
+
+    Trips without transactions rank last within their year. None when there are no trips.
+    """
+    if pdf_Trips.empty:
+        return None
+    last_tx = pd.to_datetime(pdf_detail["date"]).groupby(pdf_detail["trip_id"]).max()
+    ranked = pdf_Trips.assign(last_tx=pdf_Trips["id"].map(last_tx)).sort_values(
+        ["year", "last_tx"], na_position="first"
+    )
+    return int(ranked["id"].iloc[-1])
+
+
 def _trips_overview_content(data: Any) -> Any:
-    """Return the Trips Overview tab's grid content: KPIs, bar chart, and drill-down donut."""
+    """Return the Trips Overview tab's grid content: KPIs, yearly bar + all-trips donut, drill-down."""
     options = _trip_options(data.pdf_Trips)
     kpi_n, kpi_total, kpi_avg, kpi_priciest = _overview_kpi_values(data.pdf_Trips)
 
@@ -504,10 +627,10 @@ def _trips_overview_content(data: Any) -> Any:
             html.Div(
                 kpi_priciest, id="trips-kpi-priciest", className="card card-kpi col-3"
             ),
-            # Bar chart — col-12
+            # Trip spend per year — col-6
             html.Div(
                 [
-                    make_card_title("Cost per Trip by Year [CHF]"),
+                    make_card_title("Trip Spend per Year [CHF]"),
                     dcc.Loading(
                         dcc.Graph(
                             id="trips-bar-fig",
@@ -516,26 +639,75 @@ def _trips_overview_content(data: Any) -> Any:
                         )
                     ),
                 ],
-                className="card card-graph col-12",
+                className="card card-graph col-6",
             ),
-            # Drill-down selector — col-4
+            # Spend by category across all trips — col-6
+            html.Div(
+                [
+                    html.Div(
+                        [
+                            make_card_title("Spend by Category - All Trips"),
+                            dcc.Dropdown(
+                                id="trips-allspend-year",
+                                className="dropdown-year",
+                                options=_year_filter_options(data.pdf_Trips),  # type: ignore[arg-type]
+                                value="All",
+                                clearable=False,
+                            ),
+                            dcc.Dropdown(
+                                id="trips-allspend-level",
+                                className="dropdown-year dropdown-category-level",
+                                options=_CATEGORY_LEVEL_OPTIONS,  # type: ignore[arg-type]
+                                value="category_main",
+                                clearable=False,
+                            ),
+                        ],
+                        className="card-header",
+                    ),
+                    dcc.Loading(
+                        dcc.Graph(
+                            id="trips-allspend-donut-fig",
+                            figure={},
+                            config=GRAPH_CONFIG,
+                        )
+                    ),
+                ],
+                className="card card-graph col-6",
+            ),
+            # Drill-down selector — col-6
             html.Div(
                 [
                     make_card_title("Trip Details"),
                     dcc.Dropdown(
                         id="trips-overview-trip-select",
                         className="dropdown-year dropdown-trip",
+                        clearable=False,
                         options=options,  # type: ignore[arg-type]
+                        value=_most_recent_trip_id(
+                            data.pdf_Trips, data.pdf_TripTransactionsDetail
+                        ),
                         placeholder="Select a trip…",
                     ),
                     html.Div(id="trips-overview-mini-kpi"),
                 ],
-                className="card card-kpi col-4",
+                className="card card-kpi col-6",
             ),
-            # Donut — col-8
+            # Donut — col-6
             html.Div(
                 [
-                    make_card_title("Spend by Category"),
+                    html.Div(
+                        [
+                            make_card_title("Selected Trip by Category"),
+                            dcc.Dropdown(
+                                id="trips-trip-level",
+                                className="dropdown-year dropdown-category-level",
+                                options=_CATEGORY_LEVEL_OPTIONS,  # type: ignore[arg-type]
+                                value="category_main",
+                                clearable=False,
+                            ),
+                        ],
+                        className="card-header",
+                    ),
                     dcc.Loading(
                         dcc.Graph(
                             id="trips-donut-fig",
@@ -544,7 +716,7 @@ def _trips_overview_content(data: Any) -> Any:
                         )
                     ),
                 ],
-                className="card card-graph col-8",
+                className="card card-graph col-6",
             ),
         ],
         className="grid",

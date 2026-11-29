@@ -523,3 +523,108 @@ def test_pdf_trips_by_category_year_two_trips_same_year_one_different(
         assert float(actual_rows.iloc[0]["total_chf"]) == pytest.approx(
             float(expected_total)
         )
+
+
+# ---------------------------------------------------------------------------
+# get_trip_spend_by_category
+# ---------------------------------------------------------------------------
+
+
+def _make_detail_row(**overrides: object) -> dict[str, object]:
+    """Return a valid pdf_TripTransactionsDetail row (only columns the method reads)."""
+    base: dict[str, object] = {
+        "trip_id": 1,
+        "year": 2025,
+        "category_main": "Travel",
+        "category_second": "Flight",
+        "signed_amount_CHF": 100.0,
+    }
+    base.update(overrides)
+    return base
+
+
+def _loader_with_detail(loader: object, *rows: dict[str, object]) -> object:
+    """Replace the loader's trip detail with the given factory rows."""
+    import pandas as pd
+
+    from swiss_exp_tracker.app.data.loader import DataLoader
+
+    assert isinstance(loader, DataLoader)
+    loader.pdf_TripTransactionsDetail = pd.DataFrame(list(rows))
+    return loader
+
+
+def test_trip_spend_by_category_all_years_sums_per_category(
+    writable_loader: object,
+) -> None:
+    """year=None sums signed amounts per category across all trip years."""
+    loader = _loader_with_detail(
+        writable_loader,
+        _make_detail_row(year=2024, signed_amount_CHF=100.0),
+        _make_detail_row(year=2025, signed_amount_CHF=50.0),
+        _make_detail_row(category_main="Food", signed_amount_CHF=30.0),
+    )
+    result = loader.get_trip_spend_by_category(None, "category_main")  # type: ignore[attr-defined]
+    totals = dict(zip(result["category_main"], result["total_chf"], strict=True))
+    assert totals["Travel"] == pytest.approx(150.0)
+    assert totals["Food"] == pytest.approx(30.0)
+
+
+def test_trip_spend_by_category_filters_year(writable_loader: object) -> None:
+    """A given year keeps only that trip year's rows."""
+    loader = _loader_with_detail(
+        writable_loader,
+        _make_detail_row(year=2024, signed_amount_CHF=100.0),
+        _make_detail_row(year=2025, signed_amount_CHF=50.0),
+    )
+    result = loader.get_trip_spend_by_category(2025, "category_main")  # type: ignore[attr-defined]
+    assert result["total_chf"].tolist() == pytest.approx([50.0])
+
+
+def test_trip_spend_by_category_second_level_and_missing_label(
+    writable_loader: object,
+) -> None:
+    """category_second groups by sub-category; missing values become 'Uncategorized'."""
+    loader = _loader_with_detail(
+        writable_loader,
+        _make_detail_row(category_second="Flight"),
+        _make_detail_row(category_second=None),
+    )
+    result = loader.get_trip_spend_by_category(None, "category_second")  # type: ignore[attr-defined]
+    assert set(result["category_second"]) == {"Flight", "Uncategorized"}
+
+
+def test_trip_spend_by_category_drops_non_positive_totals(
+    writable_loader: object,
+) -> None:
+    """Categories netting to <= 0 (e.g. a received settlement) are dropped."""
+    loader = _loader_with_detail(
+        writable_loader,
+        _make_detail_row(category_main="Travel", signed_amount_CHF=100.0),
+        _make_detail_row(category_main="Transfer", signed_amount_CHF=-80.0),
+    )
+    result = loader.get_trip_spend_by_category(None, "category_main")  # type: ignore[attr-defined]
+    assert result["category_main"].tolist() == ["Travel"]
+
+
+def test_trip_spend_by_category_empty_year_returns_empty(
+    writable_loader: object,
+) -> None:
+    """A year without trips returns an empty frame with the expected columns."""
+    loader = _loader_with_detail(writable_loader, _make_detail_row(year=2025))
+    result = loader.get_trip_spend_by_category(1999, "category_main")  # type: ignore[attr-defined]
+    assert result.empty
+    assert list(result.columns) == ["category_main", "total_chf"]
+
+
+def test_trip_spend_by_category_filters_trip_id(writable_loader: object) -> None:
+    """trip_id keeps only that trip's rows."""
+    loader = _loader_with_detail(
+        writable_loader,
+        _make_detail_row(trip_id=1, signed_amount_CHF=100.0),
+        _make_detail_row(trip_id=2, signed_amount_CHF=40.0),
+    )
+    result = loader.get_trip_spend_by_category(  # type: ignore[attr-defined]
+        None, "category_main", trip_id=2
+    )
+    assert result["total_chf"].tolist() == pytest.approx([40.0])

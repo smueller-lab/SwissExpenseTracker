@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import sqlite3
 
+from datetime import date
 from typing import Any
 
+import pandas as pd
 import plotly.graph_objects as go
 
 from dash import ALL
@@ -16,7 +18,6 @@ from dash import no_update
 from pydantic import ValidationError
 
 from swiss_exp_tracker.app.config import VIS
-from swiss_exp_tracker.app.dash_components import get_balance_class
 from swiss_exp_tracker.app.layout.trips import _POOL_PAGE_SIZE
 from swiss_exp_tracker.app.layout.trips import _build_trip_body
 from swiss_exp_tracker.app.layout.trips import _overview_kpi_values
@@ -24,11 +25,29 @@ from swiss_exp_tracker.app.layout.trips import _pool_table_and_count
 from swiss_exp_tracker.app.layout.trips import _pool_year_options
 from swiss_exp_tracker.app.layout.trips import _show_more_class
 from swiss_exp_tracker.app.layout.trips import _show_more_label
+from swiss_exp_tracker.app.layout.trips import _trip_details_children
 from swiss_exp_tracker.app.layout.trips import _trip_options
+from swiss_exp_tracker.app.layout.trips import _year_filter_options
 from swiss_exp_tracker.app.vis.figure import Fig
 
 _F = Fig()
 vis = VIS()
+
+
+def _trip_window_end_year(pdf_Trips: pd.DataFrame) -> int:
+    """Return the last year of the trip bar chart: this year, or a later planned trip's year."""
+    current = date.today().year
+    if pdf_Trips.empty:
+        return current
+    return max(current, int(pdf_Trips["year"].max()))
+
+
+def _category_donut(pdf: pd.DataFrame, col_category: str) -> go.Figure:
+    """Return a category donut from [col_category, total_chf]; main categories keep their VIS colors."""
+    col_map = vis.vk_CategoryMain_col if col_category == "category_main" else {}
+    return _F.fig_DonutByCategory(
+        pdf, col_category=col_category, col_amount="total_chf", col_map=col_map
+    )
 
 
 def register_callbacks(app: Any, data: Any) -> None:
@@ -282,82 +301,73 @@ def register_callbacks(app: Any, data: Any) -> None:
         Output("trips-kpi-avg-chf", "children"),
         Output("trips-kpi-priciest", "children"),
         Output("trips-bar-fig", "figure"),
-        Output("trips-overview-mini-kpi", "children"),
-        Output("trips-donut-fig", "figure"),
         Output("trips-overview-trip-select", "options"),
+        Input("trips-version", "data"),
+    )
+    def render_trips_summary(  # pyright: ignore[reportUnusedFunction]
+        _version: int | None,
+    ) -> tuple[Any, Any, Any, Any, go.Figure, list[dict[str, Any]]]:
+        """Rebuild the KPI row, yearly bar, and trip options; only trip edits trigger it."""
+        kpis = _overview_kpi_values(data.pdf_Trips)
+        fig_bar = _F.fig_BarTripSpendByYear(
+            data.pdf_Trips, end_year=_trip_window_end_year(data.pdf_Trips)
+        )
+        return (*kpis, fig_bar, _trip_options(data.pdf_Trips))
+
+    @app.callback(  # type: ignore[untyped-decorator]
+        Output("trips-overview-mini-kpi", "children"),
         Input("trips-version", "data"),
         Input("trips-overview-trip-select", "value"),
     )
-    def render_trips_overview(  # pyright: ignore[reportUnusedFunction]
+    def render_trip_details(  # pyright: ignore[reportUnusedFunction]
         _version: int | None,
         selected_trip_id: int | None,
-    ) -> tuple[Any, Any, Any, Any, Any, Any, Any, list[dict[str, Any]]]:
-        """Rebuild the KPI row, bar chart, and drill-down donut for the overview tab."""
-        options = _trip_options(data.pdf_Trips)
-        kpi_n, kpi_total, kpi_avg, kpi_priciest = _overview_kpi_values(data.pdf_Trips)
-        fig_bar = _F.fig_BarTripCostByYear(data.pdf_TripsByCategoryYear)
-
-        if selected_trip_id is None or data.pdf_Trips.empty:
-            return (
-                kpi_n,
-                kpi_total,
-                kpi_avg,
-                kpi_priciest,
-                fig_bar,
-                html.Div(),
-                go.Figure(),
-                options,
-            )
-
+    ) -> Any:
+        """Rebuild the Trip Details body (total, dates, stat tiles) for the selected trip."""
         trip_match = data.pdf_Trips[data.pdf_Trips["id"] == selected_trip_id]
-        if trip_match.empty:
-            return (
-                kpi_n,
-                kpi_total,
-                kpi_avg,
-                kpi_priciest,
-                fig_bar,
-                html.Div(),
-                go.Figure(),
-                options,
-            )
-
-        trip = trip_match.iloc[0]
+        if selected_trip_id is None or trip_match.empty:
+            return html.Div()
         trip_txs = data.pdf_TripTransactionsDetail[
             data.pdf_TripTransactionsDetail["trip_id"] == selected_trip_id
         ]
+        return html.Div(
+            _trip_details_children(float(trip_match.iloc[0]["total_chf"]), trip_txs)
+        )
 
-        fig_donut: go.Figure
-        if trip_txs.empty:
-            fig_donut = go.Figure()
+    @app.callback(  # type: ignore[untyped-decorator]
+        Output("trips-donut-fig", "figure"),
+        Input("trips-version", "data"),
+        Input("trips-overview-trip-select", "value"),
+        Input("trips-trip-level", "value"),
+    )
+    def render_trip_donut(  # pyright: ignore[reportUnusedFunction]
+        _version: int | None,
+        selected_trip_id: int | None,
+        col_category: str,
+    ) -> go.Figure:
+        """Rebuild the selected trip's category donut at the chosen level (main/second)."""
+        if selected_trip_id is None:
+            pdf = pd.DataFrame(columns=[col_category, "total_chf"])
         else:
-            fig_donut = _F.fig_DonutByCategory(
-                trip_txs,
-                col_category="category_main",
-                col_amount="share_CHF",
-                col_map=vis.vk_CategoryMain_col,
+            pdf = data.get_trip_spend_by_category(
+                None, col_category, trip_id=selected_trip_id
             )
+        return _category_donut(pdf, col_category)
 
-        mini_kpi = html.Div(
-            [
-                html.P(
-                    f"CHF {float(trip['total_chf']):,.2f}",
-                    className=get_balance_class(None),
-                ),
-                html.P(
-                    f"{int(trip['n_transactions'])} transactions",
-                    className="kpi-subtext",
-                ),
-            ]
+    @app.callback(  # type: ignore[untyped-decorator]
+        Output("trips-allspend-donut-fig", "figure"),
+        Output("trips-allspend-year", "options"),
+        Input("trips-version", "data"),
+        Input("trips-allspend-year", "value"),
+        Input("trips-allspend-level", "value"),
+    )
+    def render_all_trips_donut(  # pyright: ignore[reportUnusedFunction]
+        _version: int | None,
+        year: int | str,
+        col_category: str,
+    ) -> tuple[go.Figure, list[dict[str, Any]]]:
+        """Rebuild the all-trips category donut for the chosen trip year ('All') and category level."""
+        pdf = data.get_trip_spend_by_category(
+            None if year == "All" else int(year), col_category
         )
-
-        return (
-            kpi_n,
-            kpi_total,
-            kpi_avg,
-            kpi_priciest,
-            fig_bar,
-            mini_kpi,
-            fig_donut,
-            options,
-        )
+        return _category_donut(pdf, col_category), _year_filter_options(data.pdf_Trips)
